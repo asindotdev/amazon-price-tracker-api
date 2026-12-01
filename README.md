@@ -14,7 +14,7 @@ The **Asin Amazon Price Tracker API** manages a watchlist of Amazon products: ad
 - **Change Alerts and Checks** — Target price, drop alerts, check interval, or pause.
 - **Check the Price Now** — Asks for a check right away (1 credit), at most once per 5 minutes; earlier calls return the product unchanged.
 - **Stop Tracking a Product** — Removes the product and its price history.
-- **Plan and Remaining Credits** — Your plan, the credits left (monthly allowance and packs), how many products you track and the credits they use per month.
+- **Plan and Remaining Credits** — Your plan, the credits left (monthly allowance and packs), how many products you track and the credits they use per month, the credits each alert email costs, the days of history you can read and, on the free plan, the API and MCP requests left this month.
 
 Use it for price monitoring, competitor tracking, deal apps and internal dashboards, on 11 Amazon stores.
 
@@ -60,7 +60,7 @@ pip install requests        # Python
 
 ## Track a Product
 
-Adds an ASIN, an Amazon link or a short link (amzn.to, a.co…) to your watchlist. The first check runs in the background within seconds (checking is true until then): poll GET /products/{id}, or send wait: true to get the answer once it's done (up to 45 seconds). Each price check of a tracked product costs 1 credit; a product checked daily uses about 30 credits a month. Without credits the product is added and its first check waits. What Amazon answers shows on the product (last_error), never as an error here. Adding a product you already track returns it unchanged, with status 200.
+Adds an ASIN, an Amazon link or a short link (amzn.to, a.co…) to your watchlist. The first check runs in the background within seconds (checking is true until then): poll GET /products/{id}, or send wait: true to get the answer once it's done (up to 45 seconds). Each price check of a tracked product costs 1 credit; a product checked daily uses about 30 credits a month. Each alert email costs 20 credits on the free plan, 10 with credit packs, 10 on Starter, 3 on Pro, 1 on Business; without enough credits, the alert isn't sent. Without credits the product is added and its first check waits. What Amazon answers shows on the product (last_error), never as an error here. Adding a product you already track returns it unchanged, with status 200.
 
 `POST https://www.asin.dev/api/v1/products` · **1 credit per price check** · [API reference](https://www.asin.dev/docs)
 
@@ -68,9 +68,9 @@ Adds an ASIN, an Amazon link or a short link (amzn.to, a.co…) to your watchlis
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `product` | body | string | ✅ | ASIN (B09DFCB66S) or Amazon product link |
+| `product` | body | string | ✅ | ASIN (B09DFCB66S) or Amazon product link. |
 | `marketplace` | body | string (`com`, `co.uk`, `de`, `fr`, `it`, `es`) | — | Amazon store, e.g. com for amazon.com. A product link sets it on its own. |
-| `target_price` | body | number | — | Email the owner when the price goes at or below this amount. null removes it. |
+| `target_price` | body | number | — | Email the owner when the price goes at or below this amount (on the free plan, for the first 5 products with an alert). null removes it. |
 | `interval_minutes` | body | integer (`5`, `30`, `60`, `360`, `720`, `1440`) | — | Minutes between two checks (1440 = daily). Checks faster than daily need a plan or a credit pack: every 60 minutes with a pack or Starter, 30 with Pro, 5 with Business. |
 | `wait` | body | boolean | — | Answer once the first check is done (up to 45 seconds) |
 
@@ -119,12 +119,12 @@ type TrackAProduct = {
   best_sellers_rank?: string;
   target_price?: number;
   alert_on_drop?: boolean;
+  alerts_paused?: boolean;
   interval_minutes?: number;
   status?: string;
   last_error?: string;
   found_on?: string[];
   checking?: boolean;
-  last_checked_at?: string;
   [key: string]: unknown;
 };
 
@@ -156,7 +156,7 @@ Example response from the API reference, abridged.
   "marketplace": "com",
   "url": "https://www.amazon.com/dp/B09DFCB66S",
   "title": "Wireless Earbuds, Bluetooth 5.3, Noise Cancelling",
-  "image": "https://m.media-amazon.com/images/I/…jpg",
+  "image": "https://m.media-amazon.com/images/I/61SUj2aKoEL.jpg",
   "brand": "Example Audio",
   "currency": "USD",
   "price": 79.99,
@@ -170,12 +170,12 @@ Example response from the API reference, abridged.
   "best_sellers_rank": "#152 in Electronics",
   "target_price": 70,
   "alert_on_drop": true,
+  "alerts_paused": false,
   "interval_minutes": 1440,
   "status": "active",
   "last_error": null,
   "found_on": [],
-  "checking": false,
-  "last_checked_at": "2026-11-03T08:00:12.441Z"
+  "checking": false
 }
 ```
 
@@ -192,7 +192,7 @@ Example response from the API reference, abridged.
 | `brand` | string | Brand shown by Amazon |
 | `currency` | string | ISO code, e.g. USD, EUR, JPY |
 | `price` | number | Latest price; null when there is no offer |
-| `first_price` | number | Price at the first check |
+| `first_price` | number | Price at the first check. It starts over, like lowest_price and highest_price, if the price's currency changes. A price the store converted to another currency  |
 | `lowest_price` | number | Lowest price seen |
 | `highest_price` | number | Highest price seen |
 | `in_stock` | boolean | null until the first check |
@@ -201,13 +201,13 @@ Example response from the API reference, abridged.
 | `seller` | string | Seller of the offer shown (Buy Box) |
 | `best_sellers_rank` | string | Main Best Sellers Rank |
 | `target_price` | number | Alert threshold |
-| `alert_on_drop` | boolean | Email when the price drops or the product is back in stock |
+| `alert_on_drop` | boolean | Email when the price drops or the product is back in stock (on the free plan, for the first 5 products with an alert) |
+| `alerts_paused` | boolean | true when the product has an alert set (alert_on_drop or target_price) but no email goes: past the free plan's 5 products with an alert. A plan or a credit pack |
 | `interval_minutes` | integer | Minutes between two checks |
 | `status` | string | Paused products aren't checked |
 | `last_error` | string | Why the last check didn't go through, if it didn't |
 | `found_on` | string[] | When last_error is product_not_found: marketplaces where the ASIN exists |
 | `checking` | boolean | A check is due or running; poll until it's false |
-| `last_checked_at` | string | When the last check ran |
 
 ## List Tracked Products
 
@@ -274,12 +274,12 @@ type ListTrackedProducts = {
     best_sellers_rank?: string;
     target_price?: number;
     alert_on_drop?: boolean;
+    alerts_paused?: boolean;
     interval_minutes?: number;
     status?: string;
     last_error?: string;
     found_on?: string[];
     checking?: boolean;
-    last_checked_at?: string;
     [key: string]: unknown;
   }[];
   total?: number;
@@ -313,7 +313,7 @@ Example response from the API reference, abridged.
       "marketplace": "com",
       "url": "https://www.amazon.com/dp/B09DFCB66S",
       "title": "Wireless Earbuds, Bluetooth 5.3, Noise Cancelling",
-      "image": "https://m.media-amazon.com/images/I/…jpg",
+      "image": "https://m.media-amazon.com/images/I/61SUj2aKoEL.jpg",
       "brand": "Example Audio",
       "currency": "USD",
       "price": 79.99,
@@ -327,12 +327,12 @@ Example response from the API reference, abridged.
       "best_sellers_rank": "#152 in Electronics",
       "target_price": 70,
       "alert_on_drop": true,
+      "alerts_paused": false,
       "interval_minutes": 1440,
       "status": "active",
       "last_error": null,
       "found_on": [],
-      "checking": false,
-      "last_checked_at": "2026-11-03T08:00:12.441Z"
+      "checking": false
     }
   ],
   "total": 1,
@@ -354,7 +354,7 @@ Example response from the API reference, abridged.
 | `products[].brand` | string | Brand shown by Amazon |
 | `products[].currency` | string | ISO code, e.g. USD, EUR, JPY |
 | `products[].price` | number | Latest price; null when there is no offer |
-| `products[].first_price` | number | Price at the first check |
+| `products[].first_price` | number | Price at the first check. It starts over, like lowest_price and highest_price, if the price's currency changes. A price the store converted to another currency  |
 | `products[].lowest_price` | number | Lowest price seen |
 | `products[].highest_price` | number | Highest price seen |
 | `products[].in_stock` | boolean | null until the first check |
@@ -363,16 +363,16 @@ Example response from the API reference, abridged.
 | `products[].seller` | string | Seller of the offer shown (Buy Box) |
 | `products[].best_sellers_rank` | string | Main Best Sellers Rank |
 | `products[].target_price` | number | Alert threshold |
-| `products[].alert_on_drop` | boolean | Email when the price drops or the product is back in stock |
+| `products[].alert_on_drop` | boolean | Email when the price drops or the product is back in stock (on the free plan, for the first 5 products with an alert) |
+| `products[].alerts_paused` | boolean | true when the product has an alert set (alert_on_drop or target_price) but no email goes: past the free plan's 5 products with an alert. A plan or a credit pack |
 | `products[].interval_minutes` | integer | Minutes between two checks |
 | `products[].status` | string | Paused products aren't checked |
 | `products[].last_error` | string | Why the last check didn't go through, if it didn't |
 | `products[].found_on` | string[] | When last_error is product_not_found: marketplaces where the ASIN exists |
-| `products[].checking` | boolean | A check is due or running; poll until it's false |
 
 ## Get a Tracked Product
 
-The product's latest state and every price read of the period, oldest first. The history covers every read of this ASIN on this marketplace, including those made before you added it, so a product added today can come with months of prices; created_at says when you added it. A history of more than 5000 points is thinned evenly, keeping its first and last point.
+The product's latest state and every price read of the period, oldest first. The history covers every read of this ASIN on this marketplace, including those made before you added it, so a product added today can come with months of prices; created_at says when you added it. A price the store gave in another currency than the marketplace's isn't part of it. A history of more than 5000 points is thinned evenly, keeping its first and last point. The free plan reads the last 30 days: history_limited says when the period asked for was cut.
 
 `GET https://www.asin.dev/api/v1/products/{id}` · **No credit** · [API reference](https://www.asin.dev/docs)
 
@@ -381,7 +381,7 @@ The product's latest state and every price read of the period, oldest first. The
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | ✅ | product_id returned when the product was added |
-| `days` | query | integer | — | History period in days |
+| `days` | query | integer | — | History period in days. The free plan reads the last 30: history_days says which period was returned. |
 
 ### Python example
 
@@ -430,12 +430,12 @@ type GetATrackedProduct = {
   best_sellers_rank?: string;
   target_price?: number;
   alert_on_drop?: boolean;
+  alerts_paused?: boolean;
   interval_minutes?: number;
   status?: string;
   last_error?: string;
   found_on?: string[];
   checking?: boolean;
-  last_checked_at?: string;
   [key: string]: unknown;
 };
 
@@ -463,7 +463,7 @@ Example response from the API reference, abridged.
   "marketplace": "com",
   "url": "https://www.amazon.com/dp/B09DFCB66S",
   "title": "Wireless Earbuds, Bluetooth 5.3, Noise Cancelling",
-  "image": "https://m.media-amazon.com/images/I/…jpg",
+  "image": "https://m.media-amazon.com/images/I/61SUj2aKoEL.jpg",
   "brand": "Example Audio",
   "currency": "USD",
   "price": 79.99,
@@ -477,12 +477,12 @@ Example response from the API reference, abridged.
   "best_sellers_rank": "#152 in Electronics",
   "target_price": 70,
   "alert_on_drop": true,
+  "alerts_paused": false,
   "interval_minutes": 1440,
   "status": "active",
   "last_error": null,
   "found_on": [],
-  "checking": false,
-  "last_checked_at": "2026-11-03T08:00:12.441Z"
+  "checking": false
 }
 ```
 
@@ -499,7 +499,7 @@ Example response from the API reference, abridged.
 | `brand` | string | Brand shown by Amazon |
 | `currency` | string | ISO code, e.g. USD, EUR, JPY |
 | `price` | number | Latest price; null when there is no offer |
-| `first_price` | number | Price at the first check |
+| `first_price` | number | Price at the first check. It starts over, like lowest_price and highest_price, if the price's currency changes. A price the store converted to another currency  |
 | `lowest_price` | number | Lowest price seen |
 | `highest_price` | number | Highest price seen |
 | `in_stock` | boolean | null until the first check |
@@ -508,17 +508,17 @@ Example response from the API reference, abridged.
 | `seller` | string | Seller of the offer shown (Buy Box) |
 | `best_sellers_rank` | string | Main Best Sellers Rank |
 | `target_price` | number | Alert threshold |
-| `alert_on_drop` | boolean | Email when the price drops or the product is back in stock |
+| `alert_on_drop` | boolean | Email when the price drops or the product is back in stock (on the free plan, for the first 5 products with an alert) |
+| `alerts_paused` | boolean | true when the product has an alert set (alert_on_drop or target_price) but no email goes: past the free plan's 5 products with an alert. A plan or a credit pack |
 | `interval_minutes` | integer | Minutes between two checks |
 | `status` | string | Paused products aren't checked |
 | `last_error` | string | Why the last check didn't go through, if it didn't |
 | `found_on` | string[] | When last_error is product_not_found: marketplaces where the ASIN exists |
 | `checking` | boolean | A check is due or running; poll until it's false |
-| `last_checked_at` | string | When the last check ran |
 
 ## Change Alerts and Checks
 
-Target price, drop alerts, check interval, or pause. Send only what changes.
+Target price, drop alerts, check interval, or pause. Send only what changes. On the free plan, alerts (price drop, back in stock, target price) email for the first 5 products added among the active ones with an alert set; the others stay tracked, without emails (alerts_paused: true), until one of those has its alert turned off or is paused. A plan or a credit pack alerts on every product. alert_on_drop and target_price can be set on any product either way.
 
 `PATCH https://www.asin.dev/api/v1/products/{id}` · **No credit** · [API reference](https://www.asin.dev/docs)
 
@@ -527,9 +527,9 @@ Target price, drop alerts, check interval, or pause. Send only what changes.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | ✅ | product_id returned when the product was added |
-| `target_price` | body | number | — | Email the owner when the price goes at or below this amount. null removes it. |
+| `target_price` | body | number | — | Email the owner when the price goes at or below this amount (on the free plan, for the first 5 products with an alert). null removes it. |
 | `interval_minutes` | body | integer (`5`, `30`, `60`, `360`, `720`, `1440`) | — | Minutes between two checks (1440 = daily). Checks faster than daily need a plan or a credit pack: every 60 minutes with a pack or Starter, 30 with Pro, 5 with Business. |
-| `alert_on_drop` | body | boolean | — | Email when the price drops or the product is back in stock |
+| `alert_on_drop` | body | boolean | — | Email when the price drops or the product is back in stock (on the free plan, for the first 5 products with an alert) |
 | `paused` | body | boolean | — | Stop checking (and charging) for now; false resumes |
 
 ### Python example
@@ -577,12 +577,12 @@ type ChangeAlertsAndChecks = {
   best_sellers_rank?: string;
   target_price?: number;
   alert_on_drop?: boolean;
+  alerts_paused?: boolean;
   interval_minutes?: number;
   status?: string;
   last_error?: string;
   found_on?: string[];
   checking?: boolean;
-  last_checked_at?: string;
   [key: string]: unknown;
 };
 
@@ -613,7 +613,7 @@ Example response from the API reference, abridged.
   "marketplace": "com",
   "url": "https://www.amazon.com/dp/B09DFCB66S",
   "title": "Wireless Earbuds, Bluetooth 5.3, Noise Cancelling",
-  "image": "https://m.media-amazon.com/images/I/…jpg",
+  "image": "https://m.media-amazon.com/images/I/61SUj2aKoEL.jpg",
   "brand": "Example Audio",
   "currency": "USD",
   "price": 79.99,
@@ -627,12 +627,12 @@ Example response from the API reference, abridged.
   "best_sellers_rank": "#152 in Electronics",
   "target_price": 70,
   "alert_on_drop": true,
+  "alerts_paused": false,
   "interval_minutes": 1440,
   "status": "active",
   "last_error": null,
   "found_on": [],
-  "checking": false,
-  "last_checked_at": "2026-11-03T08:00:12.441Z"
+  "checking": false
 }
 ```
 
@@ -649,7 +649,7 @@ Example response from the API reference, abridged.
 | `brand` | string | Brand shown by Amazon |
 | `currency` | string | ISO code, e.g. USD, EUR, JPY |
 | `price` | number | Latest price; null when there is no offer |
-| `first_price` | number | Price at the first check |
+| `first_price` | number | Price at the first check. It starts over, like lowest_price and highest_price, if the price's currency changes. A price the store converted to another currency  |
 | `lowest_price` | number | Lowest price seen |
 | `highest_price` | number | Highest price seen |
 | `in_stock` | boolean | null until the first check |
@@ -658,13 +658,13 @@ Example response from the API reference, abridged.
 | `seller` | string | Seller of the offer shown (Buy Box) |
 | `best_sellers_rank` | string | Main Best Sellers Rank |
 | `target_price` | number | Alert threshold |
-| `alert_on_drop` | boolean | Email when the price drops or the product is back in stock |
+| `alert_on_drop` | boolean | Email when the price drops or the product is back in stock (on the free plan, for the first 5 products with an alert) |
+| `alerts_paused` | boolean | true when the product has an alert set (alert_on_drop or target_price) but no email goes: past the free plan's 5 products with an alert. A plan or a credit pack |
 | `interval_minutes` | integer | Minutes between two checks |
 | `status` | string | Paused products aren't checked |
 | `last_error` | string | Why the last check didn't go through, if it didn't |
 | `found_on` | string[] | When last_error is product_not_found: marketplaces where the ASIN exists |
 | `checking` | boolean | A check is due or running; poll until it's false |
-| `last_checked_at` | string | When the last check ran |
 
 ## Check the Price Now
 
@@ -726,12 +726,12 @@ type CheckThePriceNow = {
   best_sellers_rank?: string;
   target_price?: number;
   alert_on_drop?: boolean;
+  alerts_paused?: boolean;
   interval_minutes?: number;
   status?: string;
   last_error?: string;
   found_on?: string[];
   checking?: boolean;
-  last_checked_at?: string;
   [key: string]: unknown;
 };
 
@@ -759,7 +759,7 @@ Example response from the API reference, abridged.
   "marketplace": "com",
   "url": "https://www.amazon.com/dp/B09DFCB66S",
   "title": "Wireless Earbuds, Bluetooth 5.3, Noise Cancelling",
-  "image": "https://m.media-amazon.com/images/I/…jpg",
+  "image": "https://m.media-amazon.com/images/I/61SUj2aKoEL.jpg",
   "brand": "Example Audio",
   "currency": "USD",
   "price": 79.99,
@@ -773,12 +773,12 @@ Example response from the API reference, abridged.
   "best_sellers_rank": "#152 in Electronics",
   "target_price": 70,
   "alert_on_drop": true,
+  "alerts_paused": false,
   "interval_minutes": 1440,
   "status": "active",
   "last_error": null,
   "found_on": [],
-  "checking": false,
-  "last_checked_at": "2026-11-03T08:00:12.441Z"
+  "checking": false
 }
 ```
 
@@ -795,7 +795,7 @@ Example response from the API reference, abridged.
 | `brand` | string | Brand shown by Amazon |
 | `currency` | string | ISO code, e.g. USD, EUR, JPY |
 | `price` | number | Latest price; null when there is no offer |
-| `first_price` | number | Price at the first check |
+| `first_price` | number | Price at the first check. It starts over, like lowest_price and highest_price, if the price's currency changes. A price the store converted to another currency  |
 | `lowest_price` | number | Lowest price seen |
 | `highest_price` | number | Highest price seen |
 | `in_stock` | boolean | null until the first check |
@@ -804,13 +804,13 @@ Example response from the API reference, abridged.
 | `seller` | string | Seller of the offer shown (Buy Box) |
 | `best_sellers_rank` | string | Main Best Sellers Rank |
 | `target_price` | number | Alert threshold |
-| `alert_on_drop` | boolean | Email when the price drops or the product is back in stock |
+| `alert_on_drop` | boolean | Email when the price drops or the product is back in stock (on the free plan, for the first 5 products with an alert) |
+| `alerts_paused` | boolean | true when the product has an alert set (alert_on_drop or target_price) but no email goes: past the free plan's 5 products with an alert. A plan or a credit pack |
 | `interval_minutes` | integer | Minutes between two checks |
 | `status` | string | Paused products aren't checked |
 | `last_error` | string | Why the last check didn't go through, if it didn't |
 | `found_on` | string[] | When last_error is product_not_found: marketplaces where the ASIN exists |
 | `checking` | boolean | A check is due or running; poll until it's false |
-| `last_checked_at` | string | When the last check ran |
 
 ## Stop Tracking a Product
 
@@ -882,7 +882,7 @@ Example response from the API reference, abridged.
 
 ## Plan and Remaining Credits
 
-Your plan, the credits left (monthly allowance and packs), how many products you track and the credits they use per month.
+Your plan, the credits left (monthly allowance and packs), how many products you track and the credits they use per month, the credits each alert email costs, the days of history you can read and, on the free plan, the API and MCP requests left this month. Not counted as a request. The free plan includes 200 API and MCP requests a month (UTC) and reads the last 30 days of price history; a plan or a credit pack lifts both limits. The Chrome extension's requests and GET /account (get_account), which says how many are left, aren't counted.
 
 `GET https://www.asin.dev/api/v1/account` · **No credit** · [API reference](https://www.asin.dev/docs)
 
@@ -922,7 +922,12 @@ type PlanAndRemainingCredits = {
   products?: number;
   product_limit?: number;
   fastest_interval_minutes?: number;
+  alert_credits?: number;
   monthly_credits?: number;
+  history_days?: number;
+  api_requests_used?: number;
+  api_requests_limit?: number;
+  api_requests_reset_at?: string;
   manage_url?: string;
 };
 
@@ -948,7 +953,12 @@ Example response from the API reference, abridged.
   "products": 42,
   "product_limit": 50000,
   "fastest_interval_minutes": 60,
+  "alert_credits": 10,
   "monthly_credits": 1260,
+  "history_days": 730,
+  "api_requests_used": null,
+  "api_requests_limit": null,
+  "api_requests_reset_at": null,
   "manage_url": "https://www.asin.dev/app"
 }
 ```
@@ -964,7 +974,12 @@ Example response from the API reference, abridged.
 | `products` | integer | Tracked products |
 | `product_limit` | integer | Products the plan allows |
 | `fastest_interval_minutes` | integer | Shortest interval_minutes the account can choose now |
+| `alert_credits` | integer | Credits each alert email costs this account, on top of the check: 20 on the free plan, 10 with credit packs, 10 on Starter, 3 on Pro, 1 on Business. Without eno |
 | `monthly_credits` | integer | Credits the active products use per 30 days at their intervals |
+| `history_days` | integer | Days of price history the account can read: 30 on the free plan, 730 with a plan or a credit pack |
+| `api_requests_used` | integer | API and MCP requests made this month (UTC) on the free plan; null when they aren't counted |
+| `api_requests_limit` | integer | Requests the free plan allows per month (200); null with a plan or a credit pack |
+| `api_requests_reset_at` | string | When the free plan's requests start again; null when they aren't counted |
 | `manage_url` | string | Where to change plan or buy a pack |
 
 ## Code examples in other languages
